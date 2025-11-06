@@ -1,0 +1,111 @@
+---
+title: "Practical Machine Learning — Prediction Assignment"
+author: "Aryan Nath"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE)
+set.seed(123)
+```
+
+## 1. Load Libraries
+```{r}
+library(tidyverse)
+library(caret)
+library(randomForest)
+```
+
+## 2. Load Data
+```{r}
+train_url  <- "https://d396qusza40orc.cloudfront.net/predmachlearn/pml-training.csv"
+test_url   <- "https://d396qusza40orc.cloudfront.net/predmachlearn/pml-testing.csv"
+
+training_raw <- read.csv(train_url, na.strings = c("NA", "#DIV/0!", ""))
+testing_raw  <- read.csv(test_url,  na.strings = c("NA", "#DIV/0!", ""))
+
+dim(training_raw)
+dim(testing_raw)
+```
+
+## 3. Clean the Data
+```{r}
+# 3.1 Keep columns in training with <95% NA
+na_fraction <- sapply(training_raw, function(x) mean(is.na(x)))
+keep_cols_train <- names(na_fraction[na_fraction < 0.95])
+training <- training_raw[, keep_cols_train]
+
+# 3.2 Drop non-predictive columns (only if present)
+drop_cols <- c("X","user_name","raw_timestamp_part_1","raw_timestamp_part_2",
+               "cvtd_timestamp","new_window","num_window")
+drop_cols <- intersect(drop_cols, names(training))
+training <- training[, !(names(training) %in% drop_cols)]
+
+# 3.3 Outcome as factor
+training$classe <- factor(training$classe)
+
+# 3.4 Apply analogous cleaning to testing, but guard against missing columns
+testing <- testing_raw
+# remove mostly-NA columns in *testing* as well
+na_fraction_test <- sapply(testing, function(x) mean(is.na(x)))
+keep_cols_test <- names(na_fraction_test[na_fraction_test < 0.95])
+testing <- testing[, keep_cols_test, drop = FALSE]
+# drop the same non-predictive columns if they exist
+drop_cols_test <- intersect(drop_cols, names(testing))
+testing <- testing[, !(names(testing) %in% drop_cols_test), drop = FALSE]
+
+# 3.5 Align predictor sets: testing must have exactly the training predictors (no 'classe')
+predictors <- setdiff(names(training), "classe")
+testing <- testing[, intersect(predictors, names(testing)), drop = FALSE]
+# and ensure training has only these predictors + outcome
+training <- training[, c(predictors, "classe")]
+
+dim(training); dim(testing)
+
+```
+
+## 4. Split Data
+```{r}
+set.seed(123)
+inTrain <- createDataPartition(training$classe, p = 0.7, list = FALSE)
+trainSet <- training[inTrain, ]
+testSet  <- training[-inTrain, ]
+```
+
+## 5. Train Random Forest Model
+```{r}
+set.seed(123)
+ctrl <- trainControl(method = "cv", number = 3)
+model_rf <- train(classe ~ ., data = trainSet, method = "rf", trControl = ctrl, ntree = 100)
+model_rf
+```
+
+## 6. Validate the Model
+```{r}
+pred_rf <- predict(model_rf, testSet)
+confusionMatrix(pred_rf, testSet$classe)
+```
+
+## 7. Final Model Using All Training Data
+```{r}
+set.seed(123)
+final_rf <- train(classe ~ ., data = training, method = "rf", trControl = ctrl, ntree = 100)
+final_rf
+```
+
+## 8. Predict on 20 Quiz Cases
+```{r}
+pred_quiz <- predict(final_rf, testing)
+pred_quiz
+```
+
+## 9. Output Predictions
+```{r}
+answers <- as.character(pred_quiz)
+answers
+```
+
+## 10. Session Info
+```{r}
+sessionInfo()
+```
